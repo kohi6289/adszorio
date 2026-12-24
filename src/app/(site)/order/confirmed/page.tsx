@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { whatsappLink, whatsappNumber } from "@/lib/contact";
 import { getSiteSettings } from "@/lib/data";
 import { fmtInt, fmtUsd } from "@/lib/format";
+import { getCustomer } from "@/lib/customer/auth";
 import { ORDER_COOKIE } from "@/lib/order";
 import { hasSupabase } from "@/lib/supabase/env";
 import { serviceClient } from "@/lib/supabase/service";
@@ -22,11 +23,12 @@ export default async function ConfirmedPage({ searchParams }: { searchParams: Pr
   // Only the browser that placed the order sees its details here; anyone else is sent to tracking.
   const { data: order } = code && own === code && hasSupabase()
     ? await serviceClient().from("orders")
-        .select("order_code,email,quantity,amount,amount_usd,currency,status,created_at,target_link,services(name),packages(name)")
+        .select("order_code,email,user_id,quantity,amount,amount_usd,currency,status,created_at,target_link,services(name),packages(name)")
         .eq("order_code", code).maybeSingle()
     : { data: null };
 
-  const settings = await getSiteSettings();
+  const [settings, user] = await Promise.all([getSiteSettings(), getCustomer()]);
+  const inAccount = !!(order && user && order.user_id === user.id);
   // The code in the URL is only echoed into the customer's own WhatsApp draft, so accept just the expected shape.
   const orderCode = order?.order_code ?? (code && /^ADZ-\d{1,10}$/.test(code) ? code : null);
 
@@ -66,11 +68,25 @@ export default async function ConfirmedPage({ searchParams }: { searchParams: Pr
         <ol className="mt-2 list-decimal space-y-1 pl-6 text-fg-muted">
           <li>Send us your order on WhatsApp. We reply with payment details (usually within support hours).</li>
           <li>Once payment is confirmed, we record your starting count and begin.</li>
-          <li>Track progress any time with your order code and email.</li>
+          <li>{inAccount ? "Follow every step in My orders. We'll show a badge whenever something changes." : "Track progress any time with your order code and email."}</li>
         </ol>
       </div>
+      {order && !user && (
+        <div className="mt-6 rounded-lg border border-border bg-surface p-5">
+          <p className="font-semibold text-fg">Follow this order without the code</p>
+          <p className="mt-1 text-fg-muted">
+            Create a free account with <span className="font-medium text-fg">{order.email}</span> and this order, and any future ones, appear in My orders with live status.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Button asChild variant="secondary"><Link href={`/signup?email=${encodeURIComponent(order.email)}&next=/account`}>Create account</Link></Button>
+            <Button asChild variant="ghost"><Link href="/login?next=/account">I already have one</Link></Button>
+          </div>
+        </div>
+      )}
       <div className="mt-8 flex flex-wrap gap-3">
-        <Button asChild size="lg"><Link href={`/track${order ? `?code=${order.order_code}` : ""}`}>Track order</Link></Button>
+        {inAccount
+          ? <Button asChild size="lg"><Link href={`/account/orders/${order!.order_code}`}>View in My orders</Link></Button>
+          : <Button asChild size="lg"><Link href={`/track${order ? `?code=${order.order_code}` : ""}`}>Track order</Link></Button>}
         <Button asChild size="lg" variant="secondary"><Link href="/services">Back to services</Link></Button>
       </div>
     </Container>

@@ -188,6 +188,11 @@ export interface Order {
   requires_review: boolean;
   admin_notes: string | null;
   status_history: StatusEvent[];
+  /** Customer account the order belongs to (null = guest order not yet claimed). */
+  user_id: string | null;
+  /** Last change the customer can see; drives the "New update" badge. */
+  customer_updated_at: string;
+  customer_seen_at: string | null;
   created_at: string;
   updated_at: string;
 }

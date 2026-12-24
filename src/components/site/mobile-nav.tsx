@@ -9,7 +9,7 @@ import { CurrencySwitcher } from "./currency-switcher";
 import { ThemeToggle } from "./theme-toggle";
 import type { NavItem } from "./nav";
 
-export function MobileNav({ items }: { items: NavItem[] }) {
+export function MobileNav({ items, signedIn = false }: { items: NavItem[]; signedIn?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -46,6 +46,11 @@ export function MobileNav({ items }: { items: NavItem[] }) {
               <li>
                 <Link href="/contact" onClick={() => setOpen(false)} className="flex min-h-12 items-center rounded-md px-3 text-lg font-medium text-fg hover:bg-surface-2">
                   Contact
+                </Link>
+              </li>
+              <li className="mt-2 border-t border-border pt-2">
+                <Link href={signedIn ? "/account" : "/login"} onClick={() => setOpen(false)} className="flex min-h-12 items-center rounded-md px-3 text-lg font-semibold text-brand hover:bg-surface-2">
+                  {signedIn ? "My orders" : "Sign in / Create account"}
                 </Link>
               </li>
             </ul>
