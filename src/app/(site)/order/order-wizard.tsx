@@ -25,12 +25,15 @@ export function OrderWizard({
   packages,
   countries,
   initial,
+  account,
 }: {
   platforms: Platform[];
   services: ServiceView[];
   packages: PackageView[];
   countries: { code: string; name: string }[];
   initial: { kind: "service" | "package"; slug: string; qty: number; country: string };
+  /** Signed-in customer: email is fixed to the account, name/phone prefilled. */
+  account?: { email: string; name: string; phone: string };
 }) {
   const [state, formAction] = useActionState<ActionState, FormData>(createOrder, { status: "idle" });
   const [step, setStep] = useState(0);
@@ -38,10 +41,10 @@ export function OrderWizard({
   const [slug, setSlug] = useState(initial.slug);
   const [qty, setQty] = useState(initial.qty);
   const [links, setLinks] = useState<Partial<Record<LinkType, string>>>({});
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [name, setName] = useState(account?.name ?? "");
+  const [email, setEmail] = useState(account?.email ?? "");
   const [country, setCountry] = useState(initial.country);
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(account?.phone ?? "");
   const [terms, setTerms] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [timezone] = useState(() => (typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : ""));
@@ -211,8 +214,8 @@ export function OrderWizard({
             <Field id="o-name" label="Name" error={errors.name}>
               <Input id="o-name" name="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} {...describedBy("o-name", errors.name)} />
             </Field>
-            <Field id="o-email" label="Email" hint="Used with your order code to track your order." error={errors.email}>
-              <Input id="o-email" name="email" type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} {...describedBy("o-email", errors.email)} />
+            <Field id="o-email" label="Email" hint={account ? "Your account email. The order is saved to My orders." : "Used with your order code to track your order."} error={errors.email}>
+              <Input id="o-email" name="email" type="email" autoComplete="email" inputMode="email" value={email} readOnly={!!account} onChange={(e) => setEmail(e.target.value)} className={account ? "bg-surface-2 text-fg-muted" : undefined} {...describedBy("o-email", errors.email)} />
             </Field>
             <Field id="o-country" label="Country" error={errors.country}>
               <Select id="o-country" name="country" autoComplete="country" value={country} onChange={(e) => setCountry(e.target.value)} {...describedBy("o-country", errors.country)}>

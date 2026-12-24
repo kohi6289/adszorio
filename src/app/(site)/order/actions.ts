@@ -12,6 +12,7 @@ import { siteUrl } from "@/lib/email";
 import { fmtInt, fmtUsd, LINK_LABEL } from "@/lib/format";
 import { validateLink } from "@/lib/links";
 import { ORDER_COOKIE } from "@/lib/order";
+import { getCustomer } from "@/lib/customer/auth";
 import { checkQuantity, packageTotalUsd, round2, serviceTotalUsd } from "@/lib/pricing";
 import { rateLimit } from "@/lib/rate-limit";
 import { RISK_LABEL, riskFlags } from "@/lib/risk";
@@ -35,9 +36,11 @@ export async function createOrder(_prev: ActionState, fd: FormData): Promise<Act
     return { status: "error", message: "Too many orders from your connection. Please wait a few minutes or contact us." };
   }
 
+  // Signed-in customers order under their account email, so the order shows up in My orders right away.
+  const customer = await getCustomer();
   const contact = Contact.safeParse({
     name: str(fd, "name"),
-    email: str(fd, "email").toLowerCase(),
+    email: (customer?.email ?? str(fd, "email")).toLowerCase(),
     country: str(fd, "country"),
     phone: str(fd, "phone") || undefined,
     timezone: str(fd, "timezone") || undefined,
@@ -125,6 +128,8 @@ export async function createOrder(_prev: ActionState, fd: FormData): Promise<Act
       currency: currency.code, fx_rate: currency.rate_to_usd, amount, amount_usd: amountUsd,
       risk_flags: flags, requires_review: flags.length > 0,
       status_history: [{ status: "pending", at: now, note: "Order placed" }],
+      user_id: customer?.email_confirmed_at ? customer.id : null,
+      customer_updated_at: now, customer_seen_at: now,
     })
     .select("order_code")
     .single();
@@ -142,5 +147,16 @@ export async function createOrder(_prev: ActionState, fd: FormData): Promise<Act
   );
 
   (await cookies()).set(ORDER_COOKIE, order.order_code, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24, secure: process.env.NODE_ENV === "production" });
+  // Save name/phone/country for next time (first order only fills what's missing).
+  if (customer) {
+    const { data: profile } = await db.from("customer_profiles").select("full_name,phone,country").eq("user_id", customer.id).maybeSingle();
+    await db.from("customer_profiles").upsert({
+      user_id: customer.id,
+      full_name: profile?.full_name || c.name,
+      phone: profile?.phone || phone,
+      country: profile?.country || c.country,
+    });
+  }
+
   redirect(`/order/confirmed?code=${order.order_code}`);
 }

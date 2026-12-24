@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/form";
 import { requireAdmin } from "@/lib/admin/auth";
 import { emailEnabled } from "@/lib/email";
-import { approveOrder, setFulfilment, setOrderStatus, setPayment } from "@/lib/admin/order-actions";
+import { approveOrder, editOrder, setFulfilment, setOrderStatus, setPayment } from "@/lib/admin/order-actions";
 import { adminDate } from "@/lib/admin/tz";
 import { countryName } from "@/lib/countries";
 import { fmtInt, fmtUsd, label } from "@/lib/format";
@@ -20,9 +20,9 @@ export const metadata: Metadata = { title: "Order" };
 export default async function OrderDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; error?: string }> }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const { db } = await requireAdmin();
-  const { data } = await db.from("orders").select("*, services(name,slug,delivery_method,link_type), packages(name,slug)").eq("id", id).maybeSingle();
+  const { data } = await db.from("orders").select("*, services(name,slug,delivery_method,link_type,price_per_1000_usd,min_qty,max_qty), packages(name,slug)").eq("id", id).maybeSingle();
   if (!data) notFound();
-  const o = data as Order & { services: { name: string; delivery_method: string } | null; packages: { name: string } | null };
+  const o = data as Order & { services: { name: string; delivery_method: string; price_per_1000_usd: number; min_qty: number; max_qty: number } | null; packages: { name: string } | null };
   const fmt = await adminDate();
   const proofs = await Promise.all(
     (o.delivery_proof_urls ?? []).map(async (path) => ({ path, url: (await db.storage.from("order-proofs").createSignedUrl(path, 3600)).data?.signedUrl })),
@@ -77,6 +77,31 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
             </form>
           </Panel>
 
+          <Panel title="Edit order">
+            <form id="edit" action={editOrder.bind(null, o.id)} className="grid gap-3 sm:grid-cols-2">
+              {o.services ? (
+                <label className="grid gap-1 text-sm font-semibold">Quantity
+                  <Input name="quantity" type="number" min={1} step={1} defaultValue={o.quantity} className="h-11 font-mono" />
+                  <span className="text-xs font-normal text-fg-muted">Service allows {fmtInt(o.services.min_qty)}–{fmtInt(o.services.max_qty)} (you can override).</span>
+                </label>
+              ) : (
+                <p className="text-sm text-fg-muted">Package order: quantity is fixed.</p>
+              )}
+              <label className="grid gap-1 text-sm font-semibold">Price (USD)
+                <Input name="amount_usd" type="number" min={0} step="0.01" defaultValue={Number(o.amount_usd).toFixed(2)} className="h-11 font-mono" />
+                {o.services && <span className="text-xs font-normal text-fg-muted">Current rate: {fmtUsd(Number(o.services.price_per_1000_usd))} per 1,000</span>}
+              </label>
+              {o.services && <label className="flex min-h-11 items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" name="recalc" className="size-4 accent-[var(--brand)]" />Recalculate the price from the service rate and the new quantity</label>}
+              <label className="grid gap-1 text-sm font-semibold sm:col-span-2">Link(s)
+                <Textarea name="target_link" rows={2} defaultValue={o.target_link} className="font-mono text-sm" />
+              </label>
+              <Input aria-label="Reason shown to the customer (optional)" name="reason" placeholder="Reason shown on the customer's timeline (optional)" className="h-11 sm:col-span-2" />
+              {emailEnabled() && <label className="flex min-h-11 items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" name="notify" defaultChecked className="size-4 accent-[var(--brand)]" />Email the customer about this change</label>}
+              <p className="text-xs text-fg-muted sm:col-span-2">The customer sees every change on their order page{o.user_id ? " and gets a “New update” badge in My orders" : ""}.</p>
+              <Button type="submit" size="sm" className="justify-self-start">Save changes</Button>
+            </form>
+          </Panel>
+
           <Panel title="Fulfilment & proof">
             <form action={setFulfilment.bind(null, o.id)} className="grid gap-3 sm:grid-cols-2">
               <label className="grid gap-1 text-sm font-semibold">Start count (before)<Input name="start_count" type="number" min={0} defaultValue={o.start_count ?? ""} className="h-11 font-mono" /></label>
@@ -112,6 +137,11 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
             {o.phone && <p className="font-mono text-sm">{o.phone}</p>}
             <p className="mt-1 text-sm text-fg-muted">{countryName(o.country)} {o.ip_country && o.ip_country !== o.country && <span className="text-warning">(IP: {o.ip_country})</span>}</p>
             {o.customer_timezone && <p className="text-xs text-fg-subtle">Time zone: {o.customer_timezone}</p>}
+            <p className="mt-2 text-xs">
+              {o.user_id
+                ? <span className="rounded-full bg-success/12 px-2 py-0.5 font-semibold text-success">Has an account: sees updates in My orders</span>
+                : <span className="rounded-full bg-surface-2 px-2 py-0.5 font-semibold text-fg-muted">Guest order: follows it with code + email</span>}
+            </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <Button asChild size="sm" variant="secondary"><a href={`mailto:${o.email}?subject=${encodeURIComponent(`Your order ${o.order_code}`)}`}><Mail aria-hidden />Email</a></Button>
               {wa && <Button asChild size="sm" variant="secondary"><a href={`https://wa.me/${wa}?text=${encodeURIComponent(`Hi ${o.customer_name}, about your order ${o.order_code}`)}`} target="_blank" rel="noopener noreferrer"><MessageCircle aria-hidden />WhatsApp</a></Button>}
